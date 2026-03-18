@@ -1,6 +1,6 @@
 services:
   snapserver:
-    image: danbo/snapcast-static:v0.32.3_web-v0.9.1-static-linux-amd64
+    image: danbo/snapcast-static:v0.35.0_web-v0.9.3-amd64
     container_name: snapserver
     restart: unless-stopped
     ports:
@@ -17,7 +17,7 @@ services:
     
     volumes:
       # mount config from host so container can use it
-      - ./snapserver_0.31.0_default.conf:/etc/snapserver.conf
+      - ./snapserver-0.35.0_default.conf:/etc/snapserver.conf
       # mount state to host so client settings are remembered
       - ./server.json:/root/.config/snapserver/server.json
       # example pipe mount - if pushing to snapcast via a pipe

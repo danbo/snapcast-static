@@ -1,0 +1,330 @@
+
+ARG DOCKCROSS_IMAGE_VARIANT
+ARG ALPINE_VERSION
+ARG NODE_VERSION
+
+FROM dockcross/$DOCKCROSS_IMAGE_VARIANT AS deps_builder
+
+ARG DEFAULT_TARGET
+ARG DEFAULT_CFLAGS
+
+ARG TAR_OPTS
+
+ARG CONFIG_PREFIX
+ARG CONFIG_FLAGS_STATIC
+ARG CONFIG_FLAGS_DEFAULT
+
+# git, wget, curl already available
+# make, cmake, meson already available
+
+# flac dependency
+ARG LIB_FLAC_NAME=flac
+ARG LIB_FLAC_VERSION=1.5.0
+ARG LIB_FLAC_FILE=$LIB_FLAC_NAME-$LIB_FLAC_VERSION.tar.xz
+ARG LIB_FLAC_URL="https://downloads.xiph.org/releases/$LIB_FLAC_NAME/$LIB_FLAC_FILE"
+ARG LIB_FLAC_CONFIG_PARAMS="--disable-ogg --disable-asm-optimizations --disable-doxygen-docs --disable-xmms-plugin --disable-examples"
+RUN <<EOF
+  wget $WGET_OPTS "$LIB_FLAC_URL"
+  tar $TAR_OPTS $LIB_FLAC_NAME-$LIB_FLAC_VERSION.tar.* && cd $LIB_FLAC_NAME-*/
+  ./autogen.sh
+  CFLAGS="$DEFAULT_CFLAGS" ./configure $LIB_FLAC_CONFIG_PARAMS $CONFIG_FLAGS_DEFAULT
+  make -j$(nproc) && make install
+EOF
+
+# ogg dependency
+ARG LIB_OGG_NAME=libogg
+ARG LIB_OGG_VERSION=1.3.6
+ARG LIB_OGG_FILE=$LIB_OGG_NAME-$LIB_OGG_VERSION.tar.gz
+ARG LIB_OGG_URL="https://downloads.xiph.org/releases/ogg/$LIB_OGG_FILE"
+ARG LIB_FLAC_CONFIG_PARAMS="--with-pic"
+RUN <<EOF
+  wget $WGET_OPTS "$LIB_OGG_URL"
+  tar $TAR_OPTS $LIB_OGG_FILE && cd $LIB_OGG_NAME-*/
+  ./autogen.sh
+  CFLAGS="$DEFAULT_CFLAGS" ./configure $LIB_FLAC_CONFIG_PARAMS $CONFIG_FLAGS_DEFAULT
+  make -j$(nproc) && make install
+EOF
+
+# vorbis dependency
+ARG LIB_VORBIS_NAME=libvorbis
+ARG LIB_VORBIS_VERSION=1.3.7
+ARG LIB_VORBIS_FILE=$LIB_VORBIS_NAME-$LIB_VORBIS_VERSION.tar.gz
+ARG LIB_VORBIS_URL="https://downloads.xiph.org/releases/vorbis/$LIB_VORBIS_FILE"
+ARG LIB_VORBIS_CONFIG_PARAMS=""
+RUN <<EOF
+  wget $WGET_OPTS "$LIB_VORBIS_URL"
+  tar $TAR_OPTS $LIB_VORBIS_FILE && cd $LIB_VORBIS_NAME-*/
+  ./autogen.sh
+  CFLAGS="$DEFAULT_CFLAGS" ./configure $LIB_VORBIS_CONFIG_PARAMS $CONFIG_FLAGS_DEFAULT
+  make -j$(nproc) && make install
+EOF
+
+# opus dependency
+ARG LIB_OPUS_NAME=opus
+ARG LIB_OPUS_VERSION=1.5.2
+ARG LIB_OPUS_FILE=$LIB_OPUS_NAME-$LIB_OPUS_VERSION.tar.gz
+ARG LIB_OPUS_URL="https://downloads.xiph.org/releases/$LIB_OPUS_NAME/$LIB_OPUS_FILE"
+ARG LIB_OPUS_CONFIG_PARAMS=""
+RUN <<EOF
+  wget $WGET_OPTS "$LIB_OPUS_URL"
+  tar $TAR_OPTS $LIB_OPUS_FILE && cd $LIB_OPUS_NAME-*/
+  ./autogen.sh
+  CFLAGS="$DEFAULT_CFLAGS" ./configure $LIB_OPUS_CONFIG_PARAMS $CONFIG_FLAGS_DEFAULT
+  make -j$(nproc) && make install
+EOF
+
+# tremor dependency
+ARG LIB_TREMOR_NAME=tremor
+ARG LIB_TREMOR_VERSION=main
+ARG LIB_TREMOR_URL="https://gitlab.xiph.org/xiph/tremor.git"
+ARG LIB_TREMOR_CONFIG_PARAMS="--with-pic"
+
+RUN <<EOF
+  git clone --branch $LIB_TREMOR_VERSION --single-branch --depth 1 https://gitlab.xiph.org/xiph/tremor.git
+  cd tremor
+  ./autogen.sh
+  sed -i 's/^.*XIPH_PATH_OGG/#&/' configure
+  CFLAGS="$DEFAULT_CFLAGS" ./configure $LIB_TREMOR_CONFIG_PARAMS $CONFIG_FLAGS_DEFAULT
+  make -j$(nproc) && make install
+EOF
+
+# soxr dependency
+ARG LIB_SOXR_NAME=soxr
+ARG LIB_SOXR_VERSION=0.1.3
+ARG LIB_SOXR_FILE=${LIB_SOXR_NAME}-${LIB_SOXR_VERSION}-Source.tar.xz
+ARG LIB_SOXR_URL="https://gigenet.dl.sourceforge.net/project/$LIB_SOXR_NAME/$LIB_SOXR_FILE"
+
+RUN <<EOF
+  wget $WGET_OPTS "$LIB_SOXR_URL"
+  tar $TAR_OPTS $LIB_SOXR_FILE && cd $LIB_SOXR_NAME-*/
+  cd soxr
+  mkdir build
+  cd build
+  cmake \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DBUILD_TESTS=OFF \
+    -DWITH_OPENMP=OFF \
+    -DCMAKE_C_FLAGS="${DEFAULT_CFLAGS}" \
+    ..
+  make -j$(nproc) && make install
+EOF
+
+# openssl dependency
+ARG LIB_OPENSSL_NAME=openssl
+ARG LIB_OPENSSL_VERSION=3.6.1
+ARG LIB_OPENSSL_URL="https://gitlab.xiph.org/xiph/tremor.git"
+ARG LIB_OPENSSL_CONFIG_PARAMS="-static no-asm no-shared no-tests"
+ARG LIB_OPENSSL_TARGET=linux-armv4
+
+RUN <<EOF
+  git clone --branch "$LIB_OPENSSL_NAME-${LIB_OPENSSL_VERSION}" --single-branch --depth 1 https://github.com/$LIB_OPENSSL_NAME/$LIB_OPENSSL_NAME.git
+  cd openssl
+  #CROSS_COMPILE location needs to be reset for dockcross toolchain or openssl gets confused
+  CFLAGS="$DEFAULT_CFLAGS" CROSS_COMPILE="" ./config $LIB_OPENSSL_TARGET $LIB_OPENSSL_CONFIG_PARAMS --prefix=$CONFIG_PREFIX
+  make -j$(nproc) && make install_sw
+EOF
+
+# alsa dependency
+ARG LIB_ALSA_NAME=alsa-lib
+ARG LIB_ALSA_VERSION=1.2.14
+ARG LIB_ALSA_FILE=$LIB_ALSA_NAME-$LIB_ALSA_VERSION.tar.bz2
+ARG LIB_ALSA_URL="http://www.alsa-project.org/files/pub/lib/$LIB_ALSA_FILE"
+ARG LIB_ALSA_CONFIG_PARAMS=""
+RUN <<EOF
+  wget $WGET_OPTS "$LIB_ALSA_URL"
+  tar $TAR_OPTS $LIB_ALSA_FILE && cd $LIB_ALSA_NAME-*/
+  CFLAGS="$DEFAULT_CFLAGS" ./configure $LIB_ALSA_CONFIG_PARAMS $CONFIG_FLAGS_DEFAULT
+  make -j$(nproc) && make install
+EOF
+
+# expat dependency for dbus
+ARG LIB_EXPAT_NAME=expat
+ARG LIB_EXPAT_VERSION=2.7.4
+ARG LIB_EXPAT_FILE=$LIB_EXPAT_NAME-$LIB_EXPAT_VERSION.tar.gz
+ARG LIB_EXPAT_URL="https://github.com/libexpat/libexpat/releases/download/R_${LIB_EXPAT_VERSION//./_}/$LIB_EXPAT_FILE"
+ARG LIB_EXPAT_CONFIG_PARAMS=""
+RUN <<EOF
+  wget $WGET_OPTS "$LIB_EXPAT_URL"
+  tar $TAR_OPTS $LIB_EXPAT_FILE && cd $LIB_EXPAT_NAME-*/
+  CFLAGS="$DEFAULT_CFLAGS" ./configure $LIB_EXPAT_CONFIG_PARAMS $CONFIG_FLAGS_DEFAULT
+  make -j$(nproc) && make install
+EOF
+
+
+# dbus dependency
+ARG LIB_DBUS_NAME=dbus
+ARG LIB_DBUS_VERSION=1.16.2
+ARG LIB_DBUS_FILE=$LIB_DBUS_NAME-$LIB_DBUS_VERSION.tar.xz
+ARG LIB_DBUS_URL="https://dbus.freedesktop.org/releases/$LIB_DBUS_NAME/$LIB_DBUS_FILE"
+ARG LIB_DBUS_CONFIG_PARAMS="--cross-file /tmp/meson-target.txt"
+
+COPY ./meson-target.txt /tmp/meson-target.txt
+
+RUN <<EOF
+  wget $WGET_OPTS "$LIB_DBUS_URL"
+  tar $TAR_OPTS $LIB_DBUS_FILE && cd $LIB_DBUS_NAME-*/
+
+  meson setup build \
+    -Dc_args="$DEFAULT_CFLAGS" \
+    -Dmodular_tests=disabled \
+    --prefix=$CONFIG_PREFIX \
+    --default-library=static \
+    ${LIB_DBUS_CONFIG_PARAMS}
+
+  ninja -j$(nproc) -vC build install
+EOF
+
+# libevent for avahi
+ARG LIB_EVENT_NAME=libevent
+ARG LIB_EVENT_VERSION=2.1.12
+ARG LIB_EVENT_FILE=$LIB_EVENT_NAME-$LIB_EVENT_VERSION-stable.tar.gz
+ARG LIB_EVENT_URL="https://github.com/libevent/libevent/releases/download/release-$LIB_EVENT_VERSION-stable/$LIB_EVENT_FILE"
+ARG LIB_EVENT_CONFIG_PARAMS="--disable-libevent-regress --enable-openssl"
+RUN <<EOF
+  wget $WGET_OPTS "$LIB_EVENT_URL"
+  tar $TAR_OPTS $LIB_EVENT_FILE && cd $LIB_EVENT_NAME-*/
+  CFLAGS="$DEFAULT_CFLAGS" ./configure $LIB_EVENT_CONFIG_PARAMS $CONFIG_FLAGS_DEFAULT
+  make -j$(nproc) && make install
+EOF
+
+# libdaemon for avahi
+ARG LIB_DAEMON_NAME=libdaemon
+ARG LIB_DAEMON_VERSION=0.14
+ARG LIB_DAEMON_FILE=$LIB_DAEMON_NAME-$LIB_DAEMON_VERSION.tar.gz
+ARG LIB_DAEMON_URL="http://0pointer.de/lennart/projects/$LIB_DAEMON_NAME/$LIB_DAEMON_FILE"
+ARG LIB_DAEMON_CONFIG_PARAMS="--disable-lynx"
+ARG LIB_DAEMON_TARGET="arm-linux-gnueabi"
+RUN <<EOF
+  wget $WGET_OPTS "$LIB_DAEMON_URL"
+  tar $TAR_OPTS $LIB_DAEMON_FILE && cd $LIB_DAEMON_NAME-*/
+  CFLAGS="$DEFAULT_CFLAGS" ac_cv_func_setpgrp_void=yes ./configure $LIB_DAEMON_CONFIG_PARAMS $CONFIG_FLAGS_DEFAULT --host $LIB_DAEMON_TARGET
+  make -C libdaemon && make install SUBDIRS=libdaemon
+EOF
+
+# libavahi
+ARG LIB_AVAHI_NAME=avahi
+ARG LIB_AVAHI_VERSION=0.8
+ARG LIB_AVAHI_FILE=$LIB_AVAHI_NAME-$LIB_AVAHI_VERSION.tar.gz
+ARG LIB_AVAHI_URL="https://github.com/avahi/avahi/releases/download/v$LIB_AVAHI_VERSION/$LIB_AVAHI_FILE"
+ARG LIB_AVAHI_TARGET
+ARG LIB_AVAHI_CONFIG_PARAMS=""
+RUN <<EOF
+  #wget $WGET_OPTS "$LIB_AVAHI_URL"
+  #tar $TAR_OPTS $LIB_AVAHI_FILE && cd $LIB_AVAHI_NAME-*/
+  git clone --recursive --depth 1 --branch v${LIB_AVAHI_VERSION} https://github.com/avahi/avahi.git
+  
+  cd avahi
+  ./autogen.sh
+
+  # alpine reference: https://gitlab.alpinelinux.org/alpine/aports/-/blob/master/main/avahi/APKBUILD
+  CFLAGS="$DEFAULT_CFLAGS" LDFLAGS="-L${CONFIG_PREFIX}/lib" CPPFLAGS="-I${CONFIG_PREFIX}/include" ./configure \
+    --enable-dbus \
+    --enable-libevent \
+    --enable-libdaemon \
+    --disable-manpages \
+    --disable-glib \
+    --disable-gdbm \
+    --disable-gobject \
+    --disable-qt3 --disable-qt4 --disable-qt5 \
+    --disable-gtk --disable-gtk3 \
+    --disable-xmltoman \
+    --disable-python \
+    --disable-mono \
+    --with-distro=none \
+    $LIB_AVAHI_CONFIG_PARAMS \
+    $CONFIG_FLAGS_DEFAULT \
+    --host $LIB_AVAHI_TARGET
+
+  make -j$(nproc) && make install
+EOF
+
+# libboost for snapcast - only need headers for reference
+ARG LIB_BOOST_NAME=boost
+ARG LIB_BOOST_VERSION=1.90.0
+ARG LIB_BOOST_FILE=${LIB_BOOST_NAME}_${LIB_BOOST_VERSION//./_}.tar.bz2
+ARG LIB_BOOST_URL="https://archives.boost.io/release/$LIB_BOOST_VERSION/source/$LIB_BOOST_FILE"
+RUN wget $WGET_OPTS "$LIB_BOOST_URL" && tar $TAR_OPTS $LIB_BOOST_FILE
+
+ENTRYPOINT ["/bin/bash"]
+
+FROM deps_builder AS snapcast_builder
+
+# snapcast client and server
+
+ARG SNAP_VERSION="v0.35.0"
+ARG SNAP_ENABLE_AVAHI="YES"
+
+# https://github.com/snapcast/snapcast/blob/develop/doc/build.md
+RUN <<EOF
+  git clone --recursive --depth 1 --branch $SNAP_VERSION https://github.com/snapcast/snapcast.git
+  cd snapcast
+
+  # ensure static openssl is found instead of default shared one in dockcross, otherwise there are linking errors
+  sed -i "s|find_package(OpenSSL REQUIRED)|find_package(OpenSSL REQUIRED HINTS \"${CONFIG_PREFIX}\" NO_DEFAULT_PATH)|g" CMakeLists.txt
+  
+  # ensure avahi is told about static libraries it needs, otherwise there are linking errors
+  LD_LIBS="avahi-client avahi-common dbus-1 c"
+  sed -i "/include_directories(\${AVAHI_INCLUDE_DIRS})/a\    list(APPEND CLIENT_LIBRARIES $LD_LIBS)" client/CMakeLists.txt
+  sed -i "/include_directories(\${AVAHI_INCLUDE_DIRS})/a\    list(APPEND SERVER_LIBRARIES $LD_LIBS)" server/CMakeLists.txt
+
+  BOOST_ROOT=$(echo /work/boost_*/)
+
+  cmake -S . -B build \
+    -DBoost_INCLUDE_DIR="$BOOST_ROOT" \
+    -DCMAKE_C_FLAGS="${DEFAULT_CFLAGS}" \
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+    -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DOPENSSL_USE_STATIC_LIBS=TRUE \
+    -DCMAKE_EXE_LINKER_FLAGS="-fopenmp -static -static-libstdc++ -static-libgcc" \
+    -DBUILD_CLIENT=ON \
+    -DBUILD_SERVER=ON \
+    -DBUILD_WITH_SSL=ON \
+    -DBUILD_WITH_FLAC=ON \
+    -DBUILD_WITH_VORBIS=ON \
+    -DBUILD_WITH_TREMOR=ON \
+    -DBUILD_WITH_OPUS=ON \
+    -DBUILD_WITH_AVAHI=$SNAP_ENABLE_AVAHI \
+    -DBUILD_WITH_EXPAT=ON \
+    -DBUILD_WITH_PULSE=OFF \
+    -DBUILD_WITH_JACK=OFF \
+    -DBUILD_WITH_PIPEWIRE=OFF
+
+  cmake --build build --parallel $(nproc)
+
+  # remove all debug information from binaries reducing file sizes by about 60%
+  ${CC%-gcc}-strip --strip-all bin/snap*
+
+  cp server/etc/snapserver.conf bin/snapserver.conf
+EOF
+
+# for debugging like with stock dockcross
+ENTRYPOINT ["/bin/bash"]
+
+FROM node:${NODE_VERSION} AS snapweb_builder
+
+ARG SNAP_WEB_VERSION=v0.9.3
+
+RUN <<EOF
+  apt update && apt install -y git-core
+  git clone --recursive --depth 1 --branch ${SNAP_WEB_VERSION} https://github.com/snapcast/snapweb.git
+  cd snapweb
+  npm ci
+  npm run build
+EOF
+
+FROM alpine:${ALPINE_VERSION} AS deployment_image
+LABEL maintainer="danbo"
+
+COPY --from=snapcast_builder /work/snapcast/bin/snapclient /usr/local/bin/
+COPY --from=snapcast_builder /work/snapcast/bin/snapserver /usr/local/bin/
+COPY --from=snapcast_builder /work/snapcast/bin/snapserver.conf /usr/local/bin/
+COPY --from=snapweb_builder snapweb/dist/ /usr/share/snapserver/snapweb
+
+EXPOSE 1704
+EXPOSE 1705
+EXPOSE 1780
+
+ENTRYPOINT ["snapserver"]
